@@ -217,16 +217,36 @@ public final class GhostLockStrategy implements VulnerabilityStrategy {
             // (ReSukiSU, KernelSU-Next, ...). Point it at the manager the user
             // picked so forks like OriginSU get the module instead.
             String ksud = managerKsud(context);
+            reporter.report("ghostlock: selected su manager ksud = "
+                    + (ksud == null ? "<none>" : ksud) + "\n");
             if (ksud != null) pb.environment().put("GHOSTLOCK_KSUD", handoff(context, ksud, reporter));
             Process process = pb.start();
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
                 for (String line; (line = reader.readLine()) != null; ) reporter.report(line + "\n");
             }
-            return process.waitFor();
+            int rc = process.waitFor();
+            dumpKsudLog(context, reporter);
+            return rc;
         } catch (Exception e) {
             reporter.report("ghostlock: " + e.getMessage() + "\n");
             return 2;
         }
+    }
+
+    /** Show the root-script/ksud late-load log so daemon failures are visible. */
+    private static void dumpKsudLog(Context context, IReporter reporter) {
+        File log = new File(new File(context.getFilesDir(), "ghostlock"), ".ghostlock_ksu.log");
+        if (!log.isFile()) {
+            reporter.report("ghostlock: (no ksud late-load log at " + log.getAbsolutePath() + ")\n");
+            return;
+        }
+        reporter.report("\n--- ksud late-load log ---\n");
+        try (BufferedReader r = new BufferedReader(new FileReader(log))) {
+            for (String line; (line = r.readLine()) != null; ) reporter.report(line + "\n");
+        } catch (Exception e) {
+            reporter.report("ghostlock: could not read ksud log: " + e.getMessage() + "\n");
+        }
+        reporter.report("--- end ksud log ---\n");
     }
 
     /**
