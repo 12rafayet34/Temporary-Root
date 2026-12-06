@@ -10,9 +10,9 @@
 
 #define BLKROSET   0x125d
 #define KSUD_STAGE "/data/user_de/0/build.bytes.temproot/ksud"
-#define KSUD       "/data/adb/ksud"
 #define PREFS_PATH "/data/user_de/0/build.bytes.temproot/shared_prefs/temporary_root.xml"
 #define MODULES_DIR "/data/adb/modules"
+#define PMODS_DIR  "/data/adb/pmods"
 
 static int pref_true(const char *buf, const char *key)
 {
@@ -167,6 +167,18 @@ static int late_load_running(void)
     return found;
 }
 
+static const char *ksud_bin(void)
+{
+    /* Private builds install the daemon under a neutral name; detect it the
+     * same way late-load does so soft-reboot targets the right binary. */
+    return access("/data/adb/.dusk", X_OK) == 0 ? "/data/adb/.dusk" : "/data/adb/ksud";
+}
+
+static const char *su_ctx(void)
+{
+    return access("/data/adb/.dusk", X_OK) == 0 ? "u:r:dusk:s0" : "u:r:ksu:s0";
+}
+
 static int run_ctx(const char *ctx, char *const argv[])
 {
     pid_t pid = fork();
@@ -194,9 +206,9 @@ static void touch(const char *path)
 
 /* Mark every installed module disabled before ksud runs. A broken module
  * otherwise loads on the next boot and bootloops the device. */
-static int disable_modules(void)
+static int disable_modules_in(const char *modules_dir)
 {
-    DIR *dir = opendir(MODULES_DIR);
+    DIR *dir = opendir(modules_dir);
     if (!dir)
         return -1;
 
@@ -205,11 +217,20 @@ static int disable_modules(void)
         if (ent->d_name[0] == '.')
             continue;
         char path[256];
-        snprintf(path, sizeof(path), MODULES_DIR "/%s/disable", ent->d_name);
+        snprintf(path, sizeof(path), "%s/%s/disable", modules_dir, ent->d_name);
         touch(path);
     }
     closedir(dir);
     return 0;
+}
+
+static int disable_modules(void)
+{
+    /* Original KernelSU keeps modules under /data/adb/modules; private
+     * builds may rename it to /data/adb/pmods. Disable both. */
+    int ret = disable_modules_in(MODULES_DIR);
+    int pret = disable_modules_in(PMODS_DIR);
+    return (ret == 0 || pret == 0) ? 0 : -1;
 }
 
 /* Root stages for the GhostLock handoff: the same protections DirtyFrag gets,
@@ -236,7 +257,7 @@ static int reboot_later(const char *ksud)
     pid_t pid = fork();
     if (pid == 0) {
         sleep(6);
-        run_ctx("u:r:ksu:s0", (char *[]){ (char *)ksud, "soft-reboot", NULL });
+        run_ctx(su_ctx(), (char *[]){ (char *)ksud, "soft-reboot", NULL });
         _exit(0);
     }
     return 0;
@@ -278,7 +299,7 @@ int main(int argc, char **argv)
         touch("/dev/trm6");
         if (soft_reboot) {
             while (late_load_running()) sleep(1);
-            run_ctx("u:r:ksu:s0", (char *[]){ KSUD, "soft-reboot", NULL });
+            run_ctx(su_ctx(), (char *[]){ ksud_bin(), "soft-reboot", NULL });
         }
     } else {
         touch("/dev/trme2");

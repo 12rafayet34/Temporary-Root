@@ -268,6 +268,7 @@ public final class GhostLockStrategy implements VulnerabilityStrategy {
             if (pkg == null) return null;
             ApplicationInfo app = context.getPackageManager().getApplicationInfo(pkg, 0);
             File ksud = new File(app.nativeLibraryDir, "libksud.so");
+            if (!ksud.isFile()) ksud = new File(app.nativeLibraryDir, "libtile.so");
             if (!ksud.isFile()) ksud = new File(app.nativeLibraryDir, "ksud");
             return ksud.isFile() ? ksud.getAbsolutePath() : null;
         } catch (Exception e) {

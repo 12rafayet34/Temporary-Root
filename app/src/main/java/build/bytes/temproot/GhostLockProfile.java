@@ -1,6 +1,8 @@
 package build.bytes.temproot;
 
 import android.content.Context;
+import android.os.Environment;
+import android.util.Log;
 
 import com.ghostlock.app.data.HoconSupport;
 import com.ghostlock.app.data.profile.ProfileCompiler;
@@ -141,9 +143,26 @@ final class GhostLockProfile {
             }
             // Atomic swap so a killed run can never leave a truncated conf cached.
             Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            saveToDownloads(target);
             return true;
         } finally {
             if (conn != null) conn.disconnect();
+        }
+    }
+
+    /** Best-effort copy of a downloaded kernel config into public Downloads. */
+    private static void saveToDownloads(File src) {
+        try {
+            File dir = new File(Environment.getExternalStoragePublicDirectory(
+                    Environment.DIRECTORY_DOWNLOADS), "TemporaryRoot");
+            if (!dir.isDirectory() && !dir.mkdirs()) return;
+            File out = new File(dir, src.getName());
+            Files.copy(src.toPath(), out.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            Log.i("GhostLockProfile", "saved profile to " + out.getAbsolutePath());
+        } catch (Exception e) {
+            // Public storage can be unavailable on some Android versions; the
+            // cached copy still exists, so never fail the exploit over this.
+            Log.w("GhostLockProfile", "could not save profile to Downloads: " + e.getMessage());
         }
     }
 }

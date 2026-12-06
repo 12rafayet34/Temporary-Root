@@ -61,6 +61,12 @@ namespace ghostlock::session {
             const size_t end = line.find_first_of(" \t");
             if (line.substr(0, end) == "kernelsu") loaded = true;
         });
+        // A private/hidden build removes itself from /proc/modules. The daemon
+        // file is installed by late-load right after the module comes up, so
+        // its presence is an equivalent "module loaded" signal.
+        if (!loaded) {
+            loaded = access("/data/adb/.dusk", F_OK) == 0 || access("/data/adb/ksud", F_OK) == 0;
+        }
         return loaded;
     }
 
