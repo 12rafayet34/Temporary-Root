@@ -61,12 +61,11 @@ namespace ghostlock::session {
             const size_t end = line.find_first_of(" \t");
             if (line.substr(0, end) == "kernelsu") loaded = true;
         });
-        // A private/hidden build removes itself from /proc/modules. The daemon
-        // file is installed by late-load right after the module comes up, so
-        // its presence is an equivalent "module loaded" signal.
-        if (!loaded) {
-            loaded = access("/data/adb/.dusk", F_OK) == 0 || access("/data/adb/ksud", F_OK) == 0;
-        }
+        // Do NOT use the daemon file as a "module loaded" signal: that file is
+        // installed by late-load and persists on /data across reboots, so a
+        // stale copy would report success even when no module is loaded. The
+        // root script writes "[+] KernelSU module loaded" once late-load exits 0,
+        // which covers builds that hide themselves from /proc/modules.
         return loaded;
     }
 

@@ -240,6 +240,16 @@ public final class GhostLockStrategy implements VulnerabilityStrategy {
             reporter.report("ghostlock: (no ksud late-load log at " + log.getAbsolutePath() + ")\n");
             return;
         }
+        // Also copy to app external storage so it can be pulled without the console.
+        try {
+            File extDir = context.getExternalFilesDir(null);
+            if (extDir != null) {
+                File ext = new File(extDir, "ghostlock_ksu.log");
+                Files.copy(log.toPath(), ext.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                reporter.report("ghostlock: ksud log saved to " + ext.getAbsolutePath() + "\n");
+            }
+        } catch (Exception ignored) {
+        }
         reporter.report("\n--- ksud late-load log ---\n");
         try (BufferedReader r = new BufferedReader(new FileReader(log))) {
             for (String line; (line = r.readLine()) != null; ) reporter.report(line + "\n");
