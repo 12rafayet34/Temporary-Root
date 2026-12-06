@@ -64,6 +64,20 @@ jobs:
           merge-multiple: true
           path: app/src/main/jni/ko/
 
+      # exp.c .incbin's the GhostSam dfr_lkm modules too, but this workflow only
+      # builds temproot.ko. Fetch the prebuilt, Apache-2.0 modules (see
+      # ko/dfr_lkm-NOTICE.md) from the upstream repo pinned to a known commit so
+      # the CMake link step does not fail on missing .ko files.
+      - name: Fetch dfr_lkm prebuilt modules
+        run: |
+          set -euo pipefail
+          base="https://raw.githubusercontent.com/MocLG/GhostSam/c82a87481d3f36f9d46d0cae163d5111278dc0a2/app/app/src/main/assets/payloads/dirtyfrag"
+          mkdir -p app/src/main/jni/ko
+          for kmi in android12-5.10 android13-5.10 android13-5.15 android14-5.15 android14-6.1 android15-6.6 android16-6.12 android17-6.18; do
+            curl -fsSL "$base/dfr_lkm-$kmi.ko" -o "app/src/main/jni/ko/dfr_lkm-$kmi.ko"
+          done
+          ls -l app/src/main/jni/ko/dfr_lkm-*.ko
+
       - uses: actions/setup-java@v6
         with:
           distribution: temurin

@@ -299,7 +299,7 @@ int main(int argc, char **argv)
         touch("/dev/trm6");
         if (soft_reboot) {
             while (late_load_running()) sleep(1);
-            run_ctx(su_ctx(), (char *[]){ ksud_bin(), "soft-reboot", NULL });
+            run_ctx(su_ctx(), (char *[]){ (char *)ksud_bin(), "soft-reboot", NULL });
         }
     } else {
         touch("/dev/trme2");
