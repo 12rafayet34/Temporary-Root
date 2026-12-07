@@ -1,0 +1,24 @@
+workflow: Build DirtyFrag (private manager)
+run_id : 47910766390
+run_no : 6
+sha    : 3482c672134766f108b0f953a1283ae8044d0d5d
+at     : 2026-12-07T20:25:29Z
+----- last 200 lines -----
+build	Publish to dirtyfrag release	﻿2026-12-07T20:25:03.7485308Z ##[group]Run set -euo pipefail
+build	Publish to dirtyfrag release	2026-12-07T20:25:03.7485660Z ^[[36;1mset -euo pipefail^[[0m
+build	Publish to dirtyfrag release	2026-12-07T20:25:03.7486437Z ^[[36;1mgh release view dirtyfrag >/dev/null 2>&1 || gh release create dirtyfrag --prerelease --title "DirtyFrag private manager" --notes "TileBlitz/dusk manager build" --target "$GITHUB_SHA" || true^[[0m
+build	Publish to dirtyfrag release	2026-12-07T20:25:03.7487352Z ^[[36;1mgh release upload dirtyfrag dfr/app/build/outputs/apk/release/*.apk --clobber^[[0m
+build	Publish to dirtyfrag release	2026-12-07T20:25:03.7487897Z ^[[36;1mgh release view dirtyfrag --json assets --jq '.assets[] | .name'^[[0m
+build	Publish to dirtyfrag release	2026-12-07T20:25:03.7525684Z shell: /usr/bin/bash -e {0}
+build	Publish to dirtyfrag release	2026-12-07T20:25:03.7525965Z env:
+build	Publish to dirtyfrag release	2026-12-07T20:25:03.7526288Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+build	Publish to dirtyfrag release	2026-12-07T20:25:03.7526802Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+build	Publish to dirtyfrag release	2026-12-07T20:25:03.7527217Z   ANDROID_HOME: /usr/local/lib/android/sdk
+build	Publish to dirtyfrag release	2026-12-07T20:25:03.7527526Z   ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+build	Publish to dirtyfrag release	2026-12-07T20:25:03.7530764Z   GH_TOKEN: ***
+build	Publish to dirtyfrag release	2026-12-07T20:25:03.7531070Z ##[endgroup]
+build	Publish to dirtyfrag release	2026-12-07T20:25:05.7868524Z failed to run git: fatal: not a git repository (or any of the parent directories): .git
+build	Publish to dirtyfrag release	2026-12-07T20:25:05.7870110Z 
+build	Publish to dirtyfrag release	2026-12-07T20:25:05.8496597Z failed to run git: fatal: not a git repository (or any of the parent directories): .git
+build	Publish to dirtyfrag release	2026-12-07T20:25:05.8497061Z 
+build	Publish to dirtyfrag release	2026-12-07T20:25:05.8536711Z ##[error]Process completed with exit code 1.
