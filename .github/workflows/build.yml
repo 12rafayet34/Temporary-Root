@@ -4,9 +4,21 @@ on:
   push:
     branches: [master, main]
     tags: ['v*']
+    # CI-only changes must not rebuild the app; the dfr_lkm workflow publishes
+    # its module to the dfr-lkm release, and this build picks it up next time.
+    paths-ignore:
+      - '.github/workflows/build-dfr-lkm.yml'
+      - '.github/workflows/report-failure.yml'
+      - '.github/workflows/rustfmt.yml'
+      - '**.md'
   pull_request:
     branches: [master, main]
   workflow_dispatch:
+
+# One app build at a time per branch: a newer push cancels the older run.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   # Kernel release whose exact-kernel dfr_lkm helper is bundled for
@@ -84,20 +96,20 @@ jobs:
           ls -l app/src/main/jni/ko/dfr_lkm-*.ko
 
       # The generic android14-6.1 helper was built for a different kernel build
-      # and is rejected by insmod (vermagic + symbol CRC mismatch). Prefer the
-      # module rebuilt from the exact kernel source when it has been published.
-      - name: Prefer exact-kernel dfr_lkm for android14-6.1
+      # and is rejected by insmod (vermagic + symbol CRC mismatch). Use the one
+      # rebuilt from the exact kernel source instead.
+      - name: Bundle exact-kernel dfr_lkm for android14-6.1
         run: |
           set -euo pipefail
           url="https://github.com/${GITHUB_REPOSITORY}/releases/download/dfr-lkm/dfr_lkm-${DFR_EXACT_RELEASE}.ko"
           if curl -fsSL "$url" -o /tmp/dfr_exact.ko; then
-            strings -a /tmp/dfr_exact.ko | grep -i vermagic
+            strings -a /tmp/dfr_exact.ko | grep -i '^vermagic'
             cp -f /tmp/dfr_exact.ko app/src/main/jni/ko/dfr_lkm-android14-6.1.ko
             echo "using exact-kernel dfr_lkm for $DFR_EXACT_RELEASE"
           else
             echo "::warning::exact dfr_lkm not published yet - keeping the generic module"
           fi
-          strings -a app/src/main/jni/ko/dfr_lkm-android14-6.1.ko | grep -i vermagic
+          strings -a app/src/main/jni/ko/dfr_lkm-android14-6.1.ko | grep -i '^vermagic'
 
       - uses: actions/setup-java@v6
         with:
