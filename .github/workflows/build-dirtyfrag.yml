@@ -82,11 +82,16 @@ jobs:
           done
           ls -l app/build/outputs/apk/release/
 
+      # -R is required: the sources live in dfr/, so the workspace root is not a
+      # git repository and gh cannot infer the repo from it.
       - name: Publish to dirtyfrag release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release view dirtyfrag >/dev/null 2>&1 || gh release create dirtyfrag --prerelease --title "DirtyFrag private manager" --notes "TileBlitz/dusk manager build" --target "$GITHUB_SHA" || true
-          gh release upload dirtyfrag dfr/app/build/outputs/apk/release/*.apk --clobber
-          gh release view dirtyfrag --json assets --jq '.assets[] | .name'
+          R="$GITHUB_REPOSITORY"
+          gh release view dirtyfrag -R "$R" >/dev/null 2>&1 || \
+            gh release create dirtyfrag -R "$R" --prerelease --title "DirtyFrag private manager" \
+              --notes "TileBlitz/dusk manager build" --target "$GITHUB_SHA" || true
+          gh release upload dirtyfrag -R "$R" dfr/app/build/outputs/apk/release/*.apk --clobber
+          gh release view dirtyfrag -R "$R" --json assets --jq '.assets[] | .name + " " + (.size|tostring)'
