@@ -20,5 +20,40 @@ jobs:
           ref: master
           path: dfr
 
-      - name: Show tree
-        run: ls dfr | head
+      - name: Patch for the private manager
+        run: |
+          cd dfr
+          python3 tools/patch_private_manager.py
+          grep -n libtile.so app/src/main/java/df/root/ExploitRunner.java
+          grep -n libtile.so app/src/main/java/df/root/MainActivity.java
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools"
+          accept-android-sdk-licenses: true
+
+      - name: Install SDK components
+        run: sdkmanager "platforms;android-36" "ndk;28.2.13676358" "cmake;3.22.1"
+
+      - name: Build release APK
+        run: |
+          cd dfr
+          chmod +x ./gradlew
+          ./gradlew --no-daemon -PversionName=3.3.1 assembleRelease
+          ls -l app/build/outputs/apk/release/
+
+      - name: Publish to dirtyfrag release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release view dirtyfrag >/dev/null 2>&1 || gh release create dirtyfrag --prerelease --title "DirtyFrag private manager" --notes "TileBlitz/dusk manager build" --target "$GITHUB_SHA" || true
+          gh release upload dirtyfrag dfr/app/build/outputs/apk/release/*.apk --clobber
+          gh release view dirtyfrag --json assets --jq '.assets[] | .name'
