@@ -20,6 +20,11 @@ on:
     paths:
       - '.github/workflows/build-dfr-lkm.yml'
 
+# One kernel build at a time; a newer request replaces the queued one.
+concurrency:
+  group: dfr-lkm
+  cancel-in-progress: true
+
 permissions:
   contents: write
 
@@ -115,7 +120,7 @@ jobs:
           tar xzf gsdfr.tar.gz
           SRC=$(echo GhostSam-*/exploit/src/chains/dirtyfrag/lkm)
           ls -l "$SRC"
-          make -C kernel ARCH=arm64 LLVM=1 O="$OUT" M="$PWD/$SRC" modules
+          make -C kernel ARCH=arm64 LLVM=1 O="$OUT" M="$PWD/$SRC" V=1 modules
           KO="$PWD/$SRC/dfr_lkm.ko"
           ls -l "$KO"
           strings -a "$KO" | grep -i vermagic | tee vermagic.txt
