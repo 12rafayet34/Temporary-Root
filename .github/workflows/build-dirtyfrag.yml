@@ -27,6 +27,15 @@ jobs:
           grep -n libtile.so app/src/main/java/df/root/ExploitRunner.java
           grep -n libtile.so app/src/main/java/df/root/MainActivity.java
 
+      # app/build.gradle.kts hardcodes a "keystore.jks" signing config
+      # (store/key password and alias are all "dirtyfrag").
+      - name: Create signing keystore
+        run: |
+          keytool -genkeypair -keystore dfr/app/keystore.jks \
+            -storepass dirtyfrag -keypass dirtyfrag -alias dirtyfrag \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=DirtyFrag, OU=build, O=dfroot, C=US"
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:

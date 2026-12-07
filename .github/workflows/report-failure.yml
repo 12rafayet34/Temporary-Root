@@ -5,7 +5,10 @@ name: Report build failure
 
 on:
   workflow_run:
-    workflows: ["Build dfr_lkm (exact kernel)", "Build"]
+    workflows:
+      - "Build dfr_lkm (exact kernel)"
+      - "Build"
+      - "Build DirtyFrag (private manager)"
     types: [completed]
 
 permissions:
