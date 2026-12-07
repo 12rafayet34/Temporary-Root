@@ -149,23 +149,18 @@ jobs:
           files: app/build/outputs/apk/release/*.apk
           generate_release_notes: true
 
-      # Every push to master also republishes a rolling "prerelease" build:
-      # the previous prerelease tag and release are deleted so the new one is
-      # always the latest master. v* tag releases above are untouched.
-      - name: Reset rolling prerelease
+      # Rolling prerelease for master. gh create/upload is idempotent, unlike
+      # delete-then-create, which races with the release API and fails with
+      # "already_exists".
+      - name: Publish rolling prerelease
         if: github.ref == 'refs/heads/master'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git push origin :refs/tags/prerelease 2>/dev/null || true
-          gh release delete prerelease --yes 2>/dev/null || true
-
-      - name: Publish prerelease
-        if: github.ref == 'refs/heads/master'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: prerelease
-          files: app/build/outputs/apk/release/*.apk
-          prerelease: true
-          make_latest: false
-          generate_release_notes: true
+          set -euo pipefail
+          gh release view prerelease >/dev/null 2>&1 || \
+            gh release create prerelease --prerelease --title prerelease \
+              --notes "Rolling build of master" --target "$GITHUB_SHA" || true
+          gh release upload prerelease app/build/outputs/apk/release/*.apk --clobber
+          gh release view prerelease --json tagName,assets \
+            --jq '.tagName, (.assets[] | .name + " " + (.size|tostring))'
