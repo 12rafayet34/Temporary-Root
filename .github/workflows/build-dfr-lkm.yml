@@ -19,6 +19,7 @@ on:
         description: 'Full kernel/common commit for that build'
         default: ''
         required: false
+  workflow_call:
   push:
     paths:
       - '.github/workflows/build-dfr-lkm.yml'
@@ -33,7 +34,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 240
     steps:
       - name: Checkout app repo
         uses: actions/checkout@v7
@@ -59,14 +60,27 @@ jobs:
           clang --version | head -1
           ld.lld --version | head -1
 
+      - name: Cache kernel build
+        uses: actions/cache@v6
+        with:
+          path: |
+            out
+            kernel/.git
+          key: kbuild-${{ inputs.kcommit || env.TARGET_COMMIT }}-${{ hashFiles('.github/workflows/build-dfr-lkm.yml') }}
+
       - name: Fetch kernel source at the exact commit
         run: |
           set -euo pipefail
-          git init kernel
-          cd kernel
-          git remote add origin https://android.googlesource.com/kernel/common
+          if [ ! -d kernel/.git ]; then
+            git init kernel
+            cd kernel
+            git remote add origin https://android.googlesource.com/kernel/common
+          else
+            cd kernel
+            git remote set-url origin https://android.googlesource.com/kernel/common
+          fi
           git fetch --depth=1 origin "${{ steps.target.outputs.commit }}"
-          git checkout FETCH_HEAD
+          git checkout -f FETCH_HEAD
           head -5 Makefile
 
       - name: Configure (GKI + matching LOCALVERSION)

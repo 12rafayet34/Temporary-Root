@@ -49,8 +49,14 @@ jobs:
           name: temproot-lkm-${{ matrix.kmi }}
           path: out/temproot-${{ matrix.kmi }}.ko
 
+  # DirtyFrag needs a helper module whose vermagic AND symbol CRCs match the
+  # device kernel exactly. Google's GKI source is public, and the uname -r of a
+  # device contains the commit, so the module is rebuilt from the same source.
+  build-dfr-lkm:
+    uses: ./.github/workflows/build-dfr-lkm.yml
+
   build-temproot:
-    needs: build-lkms
+    needs: [build-lkms, build-dfr-lkm]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -77,6 +83,23 @@ jobs:
             curl -fsSL "$base/dfr_lkm-$kmi.ko" -o "app/src/main/jni/ko/dfr_lkm-$kmi.ko"
           done
           ls -l app/src/main/jni/ko/dfr_lkm-*.ko
+
+      # Replace the generic android14-6.1 helper with the one rebuilt from the
+      # exact kernel this Pixel reports, otherwise insmod rejects it.
+      - name: Use exact-kernel dfr_lkm for android14-6.1
+        uses: actions/download-artifact@v7
+        with:
+          name: dfr-lkm-exact
+          path: exact-dfr
+
+      - name: Install exact-kernel dfr_lkm
+        run: |
+          set -euo pipefail
+          KO=$(ls exact-dfr/*.ko | head -1)
+          ls -l "$KO"
+          strings -a "$KO" | grep -i vermagic
+          cp -f "$KO" app/src/main/jni/ko/dfr_lkm-android14-6.1.ko
+          strings -a app/src/main/jni/ko/dfr_lkm-android14-6.1.ko | grep -i vermagic
 
       - uses: actions/setup-java@v6
         with:
