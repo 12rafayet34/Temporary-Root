@@ -57,13 +57,14 @@ jobs:
             build-essential bc flex bison libssl-dev libelf-dev \
             clang lld llvm python3 rsync kmod cpio zstd xz-utils
           clang --version | head -1
-          ld.lld --version | head -1
 
+      # Stable key: the object tree is reusable between runs, only the module
+      # is rebuilt after a workflow change.
       - name: Cache kernel build output
         uses: actions/cache@v6
         with:
           path: out
-          key: kbuild3-${{ env.TARGET_COMMIT }}-${{ hashFiles('.github/workflows/build-dfr-lkm.yml') }}
+          key: kbuild3-${{ env.TARGET_COMMIT }}
 
       - name: Fetch kernel source at the exact commit
         run: |
@@ -76,7 +77,7 @@ jobs:
           git checkout -q -f FETCH_HEAD
           head -5 Makefile
           # No .git afterwards: scripts/setlocalversion would otherwise append
-          # "-g<sha>" or a "+" for a dirty/odd tree and break the vermagic.
+          # "-g<sha>" or a "+" and break the vermagic.
           cd ..
           rm -rf kernel/.git
 
@@ -84,7 +85,6 @@ jobs:
         run: |
           set -euo pipefail
           REL="${{ steps.target.outputs.release }}"
-          # 6.1.157-android14-11-gxxx-ab123 -> BASE=6.1.157, LV=-android14-11-gxxx-ab123
           BASE="${REL%%-*}"
           LV="${REL#$BASE}"
           echo "base=$BASE localversion=$LV"
@@ -143,17 +143,16 @@ jobs:
           print("wanted:", want)
           if cur == want:
               sys.exit(0)
-          # setlocalversion may add one extra '-' or a trailing '+'; drop those
-          fixed = cur
-          if fixed.startswith("-") and fixed[1:] == want:
+          # setlocalversion noise only: drop '+' and duplicate leading '-'
+          fixed = cur.replace("+", "")
+          while fixed.startswith("--"):
               fixed = fixed[1:]
-          if fixed.endswith("+") and fixed[:-1] == want:
-              fixed = fixed[:-1]
-          if fixed.startswith("--"):
-              fixed = "-" + fixed[2:]
           if fixed != want:
               sys.exit(f"vermagic mismatch, cannot repair: {fixed!r} != {want!r}")
-          data = data[:start + len(key)] + want.encode() + data[end:]
+          span = end + 1 - (start + len(key))
+          if len(want) > span:
+              sys.exit("no room to rewrite vermagic")
+          data = data[:start + len(key)] + want.encode() + b"\x00" * (span - len(want)) + data[end + 1:]
           open(ko, "wb").write(data)
           print("vermagic rewritten in place")
           PY
