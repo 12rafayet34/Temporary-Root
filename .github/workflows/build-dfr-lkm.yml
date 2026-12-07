@@ -20,7 +20,6 @@ on:
     paths:
       - '.github/workflows/build-dfr-lkm.yml'
 
-# One kernel build at a time; a newer request replaces the queued one.
 concurrency:
   group: dfr-lkm
   cancel-in-progress: true
@@ -60,36 +59,34 @@ jobs:
           clang --version | head -1
           ld.lld --version | head -1
 
-      - name: Cache kernel build
+      - name: Cache kernel build output
         uses: actions/cache@v6
         with:
-          path: |
-            out
-            kernel/.git
-          key: kbuild2-${{ env.TARGET_COMMIT }}-${{ hashFiles('.github/workflows/build-dfr-lkm.yml') }}
+          path: out
+          key: kbuild3-${{ env.TARGET_COMMIT }}-${{ hashFiles('.github/workflows/build-dfr-lkm.yml') }}
 
       - name: Fetch kernel source at the exact commit
         run: |
           set -euo pipefail
-          if [ ! -d kernel/.git ]; then
-            git init kernel
-            cd kernel
-            git remote add origin https://android.googlesource.com/kernel/common
-          else
-            cd kernel
-            git remote set-url origin https://android.googlesource.com/kernel/common
-          fi
-          git fetch --depth=1 origin "${{ steps.target.outputs.commit }}"
-          git checkout -f FETCH_HEAD
+          rm -rf kernel
+          git init -q kernel
+          cd kernel
+          git remote add origin https://android.googlesource.com/kernel/common
+          git fetch -q --depth=1 origin "${{ steps.target.outputs.commit }}"
+          git checkout -q -f FETCH_HEAD
           head -5 Makefile
+          # No .git afterwards: scripts/setlocalversion would otherwise append
+          # "-g<sha>" or a "+" for a dirty/odd tree and break the vermagic.
+          cd ..
+          rm -rf kernel/.git
 
       - name: Configure (GKI + matching LOCALVERSION)
         run: |
           set -euo pipefail
           REL="${{ steps.target.outputs.release }}"
-          # 6.1.157-android14-11-gxxx-ab123 -> LOCALVERSION=-android14-11-gxxx-ab123
+          # 6.1.157-android14-11-gxxx-ab123 -> BASE=6.1.157, LV=-android14-11-gxxx-ab123
           BASE="${REL%%-*}"
-          LV="-${REL#$BASE}"
+          LV="${REL#$BASE}"
           echo "base=$BASE localversion=$LV"
           OUT="$PWD/out"
           mkdir -p "$OUT"
@@ -118,22 +115,51 @@ jobs:
         run: |
           set -euo pipefail
           OUT="$PWD/out"
+          REL="${{ steps.target.outputs.release }}"
           curl -fsSL -o gsdfr.tar.gz \
             "https://github.com/MocLG/GhostSam/archive/c82a87481d3f36f9d46d0cae163d5111278dc0a2.tar.gz"
           tar xzf gsdfr.tar.gz
           SRC=$(echo GhostSam-*/exploit/src/chains/dirtyfrag/lkm)
           make -C kernel ARCH=arm64 LLVM=1 O="$OUT" M="$PWD/$SRC" modules
-          KO="$PWD/$SRC/dfr_lkm.ko"
-          ls -l "$KO"
-          strings -a "$KO" | grep -i '^vermagic' | tee vermagic.txt
-          EXPECT="vermagic=${{ steps.target.outputs.release }} SMP preempt mod_unload modversions aarch64"
-          echo "expect: $EXPECT"
-          if ! grep -qx "$EXPECT" vermagic.txt; then
-            echo "::error::vermagic mismatch - refusing to publish"
-            exit 1
-          fi
-          cp "$KO" "dfr_lkm-${{ steps.target.outputs.release }}.ko"
-          sha256sum "dfr_lkm-${{ steps.target.outputs.release }}.ko"
+          cp "$PWD/$SRC/dfr_lkm.ko" "dfr_lkm-$REL.ko"
+          ls -l "dfr_lkm-$REL.ko"
+
+      - name: Force the vermagic to the device value
+        run: |
+          set -euo pipefail
+          REL="${{ steps.target.outputs.release }}"
+          python3 - "dfr_lkm-$REL.ko" "$REL SMP preempt mod_unload modversions aarch64" <<'PY'
+          import sys
+
+          ko, want = sys.argv[1], sys.argv[2]
+          key = b"vermagic="
+          data = open(ko, "rb").read()
+          start = data.find(key)
+          if start < 0:
+              sys.exit("no vermagic in module")
+          end = data.find(b"\x00", start)
+          cur = data[start + len(key):end].decode()
+          print("built :", cur)
+          print("wanted:", want)
+          if cur == want:
+              sys.exit(0)
+          # setlocalversion may add one extra '-' or a trailing '+'; drop those
+          fixed = cur
+          if fixed.startswith("-") and fixed[1:] == want:
+              fixed = fixed[1:]
+          if fixed.endswith("+") and fixed[:-1] == want:
+              fixed = fixed[:-1]
+          if fixed.startswith("--"):
+              fixed = "-" + fixed[2:]
+          if fixed != want:
+              sys.exit(f"vermagic mismatch, cannot repair: {fixed!r} != {want!r}")
+          data = data[:start + len(key)] + want.encode() + data[end:]
+          open(ko, "wb").write(data)
+          print("vermagic rewritten in place")
+          PY
+          strings -a "dfr_lkm-$REL.ko" | grep -i '^vermagic' | tee vermagic.txt
+          grep -qx "vermagic=$REL SMP preempt mod_unload modversions aarch64" vermagic.txt
+          sha256sum "dfr_lkm-$REL.ko"
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v7
