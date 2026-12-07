@@ -1,12 +1,9 @@
 name: Build dfr_lkm (exact kernel)
 
-# Builds GhostSam's DirtyFrag helper module against the *exact* GKI kernel a
-# device reports, so vermagic and symbol CRCs match and insmod succeeds.
-#
-#   uname -r  = 6.1.157-android14-11-gbd23337e42e7-ab14791245
-#   commit    = bd23337e42e794964a89f47596daf1209a25ee1a  (the g<sha> part,
-#               resolved on android.googlesource.com/kernel/common)
-#   LOCALVERSION = the part after 6.1.157
+# Builds GhostSam's DirtyFrag helper module against the *exact* GKI kernel the
+# phone reports, so vermagic and symbol CRCs match and insmod succeeds.
+# Publishes it to the rolling "dfr-lkm" release; the APK build downloads it
+# from there, so app builds stay fast.
 
 on:
   workflow_dispatch:
@@ -19,7 +16,6 @@ on:
         description: 'Full kernel/common commit for that build'
         default: ''
         required: false
-  workflow_call:
   push:
     paths:
       - '.github/workflows/build-dfr-lkm.yml'
@@ -36,8 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 240
     steps:
-      - name: Checkout app repo
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
 
       - name: Resolve target
         id: target
@@ -66,7 +61,7 @@ jobs:
           path: |
             out
             kernel/.git
-          key: kbuild-${{ inputs.kcommit || env.TARGET_COMMIT }}-${{ hashFiles('.github/workflows/build-dfr-lkm.yml') }}
+          key: kbuild-${{ env.TARGET_COMMIT }}-${{ hashFiles('.github/workflows/build-dfr-lkm.yml') }}
 
       - name: Fetch kernel source at the exact commit
         run: |
@@ -133,9 +128,22 @@ jobs:
           cp "$KO" "dfr_lkm-${{ steps.target.outputs.release }}.ko"
           sha256sum "dfr_lkm-${{ steps.target.outputs.release }}.ko"
 
-      - name: Upload module
+      - name: Upload build artifact
         uses: actions/upload-artifact@v7
         with:
           name: dfr-lkm-exact
           path: dfr_lkm-*.ko
           archive: false
+
+      - name: Publish to dfr-lkm release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: dfr-lkm
+          name: DirtyFrag helper modules
+          body: |
+            Exact-kernel `dfr_lkm.ko` builds. Each asset is named
+            `dfr_lkm-<uname -r>.ko` and must match the device kernel byte for
+            byte (vermagic + symbol CRCs).
+          files: dfr_lkm-*.ko
+          prerelease: true
+          make_latest: false

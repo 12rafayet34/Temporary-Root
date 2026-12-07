@@ -8,6 +8,11 @@ on:
     branches: [master, main]
   workflow_dispatch:
 
+env:
+  # Kernel release whose exact-kernel dfr_lkm helper is bundled for
+  # android14-6.1 (published by the "Build dfr_lkm (exact kernel)" workflow).
+  DFR_EXACT_RELEASE: '6.1.157-android14-11-gbd23337e42e7-ab14791245'
+
 jobs:
   build-lkms:
     name: LKMs / ${{ matrix.kmi }}
@@ -49,14 +54,8 @@ jobs:
           name: temproot-lkm-${{ matrix.kmi }}
           path: out/temproot-${{ matrix.kmi }}.ko
 
-  # DirtyFrag needs a helper module whose vermagic AND symbol CRCs match the
-  # device kernel exactly. Google's GKI source is public, and the uname -r of a
-  # device contains the commit, so the module is rebuilt from the same source.
-  build-dfr-lkm:
-    uses: ./.github/workflows/build-dfr-lkm.yml
-
   build-temproot:
-    needs: [build-lkms, build-dfr-lkm]
+    needs: build-lkms
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -84,21 +83,20 @@ jobs:
           done
           ls -l app/src/main/jni/ko/dfr_lkm-*.ko
 
-      # Replace the generic android14-6.1 helper with the one rebuilt from the
-      # exact kernel this Pixel reports, otherwise insmod rejects it.
-      - name: Use exact-kernel dfr_lkm for android14-6.1
-        uses: actions/download-artifact@v7
-        with:
-          name: dfr-lkm-exact
-          path: exact-dfr
-
-      - name: Install exact-kernel dfr_lkm
+      # The generic android14-6.1 helper was built for a different kernel build
+      # and is rejected by insmod (vermagic + symbol CRC mismatch). Prefer the
+      # module rebuilt from the exact kernel source when it has been published.
+      - name: Prefer exact-kernel dfr_lkm for android14-6.1
         run: |
           set -euo pipefail
-          KO=$(ls exact-dfr/*.ko | head -1)
-          ls -l "$KO"
-          strings -a "$KO" | grep -i vermagic
-          cp -f "$KO" app/src/main/jni/ko/dfr_lkm-android14-6.1.ko
+          url="https://github.com/${GITHUB_REPOSITORY}/releases/download/dfr-lkm/dfr_lkm-${DFR_EXACT_RELEASE}.ko"
+          if curl -fsSL "$url" -o /tmp/dfr_exact.ko; then
+            strings -a /tmp/dfr_exact.ko | grep -i vermagic
+            cp -f /tmp/dfr_exact.ko app/src/main/jni/ko/dfr_lkm-android14-6.1.ko
+            echo "using exact-kernel dfr_lkm for $DFR_EXACT_RELEASE"
+          else
+            echo "::warning::exact dfr_lkm not published yet - keeping the generic module"
+          fi
           strings -a app/src/main/jni/ko/dfr_lkm-android14-6.1.ko | grep -i vermagic
 
       - uses: actions/setup-java@v6
