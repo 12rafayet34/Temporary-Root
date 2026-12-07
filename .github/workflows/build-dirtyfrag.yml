@@ -27,6 +27,23 @@ jobs:
           grep -n libtile.so app/src/main/java/df/root/ExploitRunner.java
           grep -n libtile.so app/src/main/java/df/root/MainActivity.java
 
+      # repo.maven.apache.org answers 429 on shared runners often enough to
+      # break the build; Google's mirror of Maven Central is used first.
+      - name: Use a Maven Central mirror
+        run: |
+          cd dfr
+          python3 - <<'PY'
+          p = 'settings.gradle.kts'
+          s = open(p).read()
+          mirror = '        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }\n'
+          s = s.replace('        google()\n        mavenCentral()\n        gradlePluginPortal()\n',
+                        '        google()\n' + mirror + '        mavenCentral()\n        gradlePluginPortal()\n', 1)
+          s = s.replace('        google()\n        mavenCentral()\n    }',
+                        '        google()\n' + mirror + '        mavenCentral()\n    }', 1)
+          open(p, 'w').write(s)
+          print(s)
+          PY
+
       # app/build.gradle.kts hardcodes a "keystore.jks" signing config
       # (store/key password and alias are all "dirtyfrag").
       - name: Create signing keystore
@@ -51,8 +68,6 @@ jobs:
       - name: Install SDK components
         run: sdkmanager "platforms;android-36" "ndk;28.2.13676358" "cmake;3.22.1"
 
-      # Maven Central occasionally answers 429 on shared runners; retry a few
-      # times before giving up.
       - name: Build release APK
         run: |
           cd dfr
