@@ -1,0 +1,113 @@
+name: Build dfr_lkm (exact kernel)
+
+# Builds GhostSam's DirtyFrag helper module against the *exact* GKI kernel a
+# device reports, so vermagic and symbol CRCs match and insmod succeeds.
+#
+#   uname -r  = 6.1.157-android14-11-gbd23337e42e7-ab14791245
+#   commit    = bd23337e42e794964a89f47596daf1209a25ee1a  (the g<sha> part,
+#               resolved on android.googlesource.com/kernel/common)
+#   LOCALVERSION = the part after 6.1.157
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: 'uname -r of the target kernel'
+        default: '6.1.157-android14-11-gbd23337e42e7-ab14791245'
+        required: true
+      kcommit:
+        description: 'Full kernel/common commit for that build'
+        default: 'bd23337e42e794964a89f47596daf1209a25ee1a'
+        required: true
+  push:
+    paths:
+      - '.github/workflows/build-dfr-lkm.yml'
+
+permissions:
+  contents: write
+
+env:
+  ONDK_VERSION: "r30.1"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout app repo
+        uses: actions/checkout@v7
+
+      - name: Toolchain and build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential bc flex bison libssl-dev libelf-dev \
+            clang lld llvm python3 rsync kmod cpio zstd xz-utils
+          clang --version | head -1
+          ld.lld --version | head -1
+
+      - name: Fetch kernel source at the exact commit
+        run: |
+          set -euo pipefail
+          git init kernel
+          cd kernel
+          git remote add origin https://android.googlesource.com/kernel/common
+          git fetch --depth=1 origin "${{ inputs.kcommit }}"
+          git checkout FETCH_HEAD
+          head -5 Makefile
+
+      - name: Configure (GKI + matching LOCALVERSION)
+        id: conf
+        run: |
+          set -euo pipefail
+          REL="${{ inputs.release }}"
+          LV="-${REL#6.1.}"
+          echo "localversion=$LV" | tee -a "$GITHUB_OUTPUT"
+          OUT="$PWD/out"
+          mkdir -p "$OUT"
+          make -C kernel ARCH=arm64 LLVM=1 O="$OUT" gki_defconfig
+          kernel/scripts/config --file "$OUT/.config" \
+            --set-str LOCALVERSION "$LV" \
+            -e MODVERSIONS -e MODULE_REL_CRCS -e MODULE_UNLOAD -e SMP -e PREEMPT \
+            -d DEBUG_INFO -e DEBUG_INFO_NONE -d DEBUG_INFO_BTF \
+            -d LTO_CLANG -d LTO_CLANG_THIN -d LTO_CLANG_FULL -d CFI_CLANG \
+            -d KASAN -d KCSAN -d GCOV_KERNEL
+          make -C kernel ARCH=arm64 LLVM=1 O="$OUT" olddefconfig
+          grep -E '^CONFIG_(MODVERSIONS|MODULE_REL_CRCS|SMP|PREEMPT|LOCALVERSION)' "$OUT/.config"
+
+      - name: Build kernel + Module.symvers
+        run: |
+          set -euo pipefail
+          OUT="$PWD/out"
+          make -C kernel ARCH=arm64 LLVM=1 O="$OUT" -j"$(nproc)" vmlinux modules
+          ls -l "$OUT/Module.symvers"
+          grep -c '' "$OUT/Module.symvers"
+
+      - name: Build dfr_lkm
+        run: |
+          set -euo pipefail
+          OUT="$PWD/out"
+          curl -fsSL -o gsdfr.tar.gz \
+            "https://github.com/MocLG/GhostSam/archive/c82a87481d3f36f9d46d0cae163d5111278dc0a2.tar.gz"
+          tar xzf gsdfr.tar.gz
+          SRC=$(echo GhostSam-*/exploit/src/chains/dirtyfrag/lkm)
+          ls -l "$SRC"
+          make -C kernel ARCH=arm64 LLVM=1 O="$OUT" M="$PWD/$SRC" modules
+          KO="$PWD/$SRC/dfr_lkm.ko"
+          ls -l "$KO"
+          strings -a "$KO" | grep -i vermagic | tee vermagic.txt
+          EXPECT="vermagic=${{ inputs.release }} SMP preempt mod_unload modversions aarch64"
+          echo "expect: $EXPECT"
+          if ! grep -qx "$EXPECT" vermagic.txt; then
+            echo "::error::vermagic mismatch - refusing to publish"
+            exit 1
+          fi
+          cp "$KO" "dfr_lkm-${{ inputs.release }}.ko"
+          sha256sum "dfr_lkm-${{ inputs.release }}.ko"
+
+      - name: Upload module
+        uses: actions/upload-artifact@v7
+        with:
+          name: dfr-lkm-${{ inputs.release }}
+          path: dfr_lkm-${{ inputs.release }}.ko
+          archive: false
