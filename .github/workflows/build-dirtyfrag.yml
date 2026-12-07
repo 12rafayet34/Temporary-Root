@@ -51,11 +51,20 @@ jobs:
       - name: Install SDK components
         run: sdkmanager "platforms;android-36" "ndk;28.2.13676358" "cmake;3.22.1"
 
+      # Maven Central occasionally answers 429 on shared runners; retry a few
+      # times before giving up.
       - name: Build release APK
         run: |
           cd dfr
           chmod +x ./gradlew
-          ./gradlew --no-daemon -PversionName=3.3.1 assembleRelease
+          for attempt in 1 2 3; do
+            echo "=== gradle attempt $attempt ==="
+            if ./gradlew --no-daemon -PversionName=3.3.1 assembleRelease; then
+              break
+            fi
+            sleep 45
+            [ "$attempt" = 3 ] && exit 1
+          done
           ls -l app/build/outputs/apk/release/
 
       - name: Publish to dirtyfrag release
